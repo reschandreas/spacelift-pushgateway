@@ -1,22 +1,27 @@
-# Use a smaller base image for the build stage
-FROM golang:1.27-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS builder
+
+ARG TARGETOS
+ARG TARGETARCH
 
 WORKDIR /src
+
+RUN apk add --no-cache ca-certificates
+
+COPY go.mod go.sum ./
+RUN go mod download
+
 COPY . .
 
-# Enable Go modules
-ENV GO111MODULE=on
-RUN go mod tidy
-# Build the Go app and strip debugging information to reduce size
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /bin/action ./
+RUN CGO_ENABLED=0 go test ./...
 
-FROM alpine:latest
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /bin/action ./
 
-# Set the Current Working Directory inside the container
+FROM scratch
+
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+
 WORKDIR /app
 
-# Copy the compiled Go program from the builder stage
 COPY --from=builder /bin/action /app/action
 
-# Set entrypoint
 ENTRYPOINT ["/app/action"]
